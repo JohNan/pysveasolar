@@ -1,36 +1,38 @@
 # PySveaSolar
 
-PySveaSolar is a Python package for managing and interacting with Svea Solar systems. It provides models and utilities to handle various aspects of solar energy systems, electric vehicles, and related data.
+Async Python client for the Svea Solar REST and WebSocket APIs.
 
 ## Features
 
-- Manage battery and electric vehicle data
-- Handle badges and their statuses
-- Retrieve and update vehicle details
-- Access weather and spot price information
-- Monitor current status of sources and destinations
+- Full v2 authentication (`v2/auth/login`, `v2/auth/refresh`) with `idToken`, `X-Device-Id`, and locked automatic 401 refresh-and-retry
+- Typed frozen dataclasses and `StrEnum` models with resilient `from_dict` parsing
+- Locations, solar assets, home badges (`v2/home`), and live power flow (`v1/live-data/power-flow`)
+- Batteries (`v7/battery/{id}` details, forecast, measurements, mode control)
+- Electric vehicles (`v2/electric-vehicle/{id}` details, start/stop charging, smart charging policy)
+- EV chargers (`v1/ev-charger/{id}/details`)
+- Heat pumps (`v1/heat-pump/{id}` details, target temperature, spot-price control settings)
+- Spot prices, monthly peak fees, economy summary, energy invoices, performance overview/details/breakdown/time-series
+- Server-push WebSockets (`v2/home/ws`, `v1/live-data/power-flow/ws`, `v2/electric-vehicle/{id}/ws`, `v1/ws/shared-assets`)
 
 ## Installation
 
-To install the package, use `poetry`:
-
 ```bash
-poetry add pysveasolar
+uv add pysveasolar
 ```
 
-### Usage
+or
+
 ```bash
-usage: cli.py [-h] {login,mydata,user,dashboard,system,details,battery,ws} ...
-
-positional arguments:
-  {login,mydata,user,dashboard,system,details,battery,ws}
-
-options:
-  -h, --help            show this help message and exit
+pip install pysveasolar
 ```
 
-## Contributing
-Contributions are welcome! Please open an issue or submit a pull request.
+## Development
 
-### Disclaimer
-This client is not officially supported by Svea Solar. It is a community project, and it is not guaranteed to be up-to-date with the latest changes in the API.
+```bash
+uv sync --dev
+mise run check
+```
+
+## Disclaimer
+
+This client is not officially supported by Svea Solar.
