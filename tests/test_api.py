@@ -8,7 +8,9 @@ import aiohttp
 from helpers import FakeSveaServer, make_jwt, run_with_fake_server
 
 from pysveasolar import (
+    BatteryDetails,
     BatteryMode,
+    BatteryServiceId,
     ClientConfig,
     EvChargerStatus,
     EvChargingStatus,
@@ -326,6 +328,118 @@ async def test_battery_v7_and_controls() -> None:
         assert mode_req.body == {"mode": "SelfConsumption"}
 
     await run_with_fake_server(_run)
+
+
+def test_battery_v7_derives_services_and_normalizes_fractions() -> None:
+    live = BatteryDetails.from_dict(
+        {
+            "id": "df5884ba-049b-47e2-b752-9476e6ec9596",
+            "name": "Homevolt",
+            "locationName": "ÅRNEBO 27",
+            "status": {
+                "badge": {"icon": "Standby", "text": "Standby"},
+                "description": {"icon": "Standby", "text": "Standby"},
+            },
+            "modes": {
+                "optOut": False,
+                "options": [
+                    {
+                        "id": "SelfConsumption",
+                        "active": False,
+                        "title": "Självförbrukning",
+                        "body": "",
+                        "services": [],
+                    },
+                    {
+                        "id": "SmartMode",
+                        "active": True,
+                        "title": "Sunbeam Smart Mode",
+                        "body": "",
+                        "services": [
+                            {
+                                "id": "EnergyOptimization",
+                                "name": "Energioptimering",
+                                "status": "Aktiverat",
+                                "alerts": [],
+                            },
+                            {
+                                "id": "GridServices",
+                                "name": "Nättjänster (VPP)",
+                                "status": "Aktiverat",
+                                "alerts": [],
+                            },
+                        ],
+                    },
+                ],
+            },
+            "charge": 0.042,
+            "reserve": 0.3,
+        }
+    )
+    assert live.charge == 4.2
+    assert live.reserve == 30.0
+    assert live.has_active_mode is True
+    assert live.has_active_smart_mode is True
+    assert live.is_energy_optimization_mode is True
+    assert live.is_grid_service_mode is True
+    assert live.is_eop_or_vpp is True
+    assert live.current_service_mode == (
+        BatteryServiceId.ENERGY_OPTIMIZATION,
+        BatteryServiceId.GRID_SERVICES,
+    )
+
+    self_cons = BatteryDetails.from_dict(
+        {
+            "id": "bat_2",
+            "name": "Homevolt",
+            "modes": {
+                "options": [
+                    {"id": "SelfConsumption", "active": True, "services": []},
+                    {"id": "SmartMode", "active": False, "services": []},
+                ]
+            },
+            "charge": 0.0,
+            "reserve": 1.0,
+        }
+    )
+    assert self_cons.charge == 0.0
+    assert self_cons.reserve == 100.0
+    assert self_cons.has_active_mode is True
+    assert self_cons.has_active_smart_mode is False
+    assert self_cons.is_energy_optimization_mode is False
+    assert self_cons.is_grid_service_mode is False
+    assert self_cons.is_eop_or_vpp is False
+
+    inactive_svc = BatteryDetails.from_dict(
+        {
+            "id": "bat_3",
+            "name": "Homevolt",
+            "modes": {
+                "options": [
+                    {
+                        "id": "SmartMode",
+                        "active": True,
+                        "services": [
+                            {
+                                "id": "EnergyOptimization",
+                                "name": "Energioptimering",
+                                "status": "Inaktiverat",
+                            },
+                            {
+                                "id": "GridServices",
+                                "name": "Grid Services",
+                                "status": "Inactive",
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+    assert inactive_svc.current_service_mode == ()
+    assert inactive_svc.is_energy_optimization_mode is False
+    assert inactive_svc.is_grid_service_mode is False
+    assert inactive_svc.is_eop_or_vpp is False
 
 
 async def test_ev_charger_heat_pump_and_economy() -> None:
