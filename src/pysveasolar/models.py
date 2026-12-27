@@ -905,6 +905,44 @@ class BatteryStatus:
         )
 
 
+_INACTIVE_SERVICE_STATUSES = frozenset(
+    {
+        "inactive",
+        "inaktiv",
+        "inaktiverat",
+        "inaktiverad",
+        "disabled",
+        "avstängt",
+        "avstängd",
+        "off",
+        "paused",
+        "pausat",
+        "pausad",
+        "pending",
+        "väntar",
+        "error",
+        "fel",
+    }
+)
+
+
+def _normalize_percentage(value: float | None) -> float | None:
+    """Normalize 0.0-1.0 fraction values to 0-100 percentages."""
+    if value is None:
+        return None
+    if 0.0 <= value <= 1.0:
+        return round(value * 100.0, 2)
+    return round(value, 2)
+
+
+def _is_service_active(service: BatteryModeService) -> bool:
+    """Return True when a battery service is active (locale-resilient)."""
+    return (
+        service.id != BatteryServiceId.UNKNOWN
+        and service.status.strip().lower() not in _INACTIVE_SERVICE_STATUSES
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class BatteryDetails:
     """Battery details from GET /api/v7/battery/{batteryId}."""
@@ -936,6 +974,52 @@ class BatteryDetails:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        modes = BatteryModes.from_dict(_as_dict(data.get("modes")))
+        active_option = next((opt for opt in modes.options if opt.active), None)
+        derived_services = (
+            tuple(svc.id for svc in active_option.services if _is_service_active(svc))
+            if active_option is not None
+            else ()
+        )
+        raw_service_mode = tuple(
+            _parse_enum(BatteryServiceId, item, BatteryServiceId.UNKNOWN)
+            for item in _as_list(data.get("currentServiceMode"))
+        )
+        current_service_mode = raw_service_mode or derived_services
+
+        raw_has_active = data.get("hasActiveMode")
+        has_active_mode = (
+            raw_has_active
+            if isinstance(raw_has_active, bool)
+            else active_option is not None
+        )
+        raw_has_smart = data.get("hasActiveSmartMode")
+        has_active_smart_mode = (
+            raw_has_smart
+            if isinstance(raw_has_smart, bool)
+            else (
+                active_option is not None and active_option.id == BatteryMode.SMART_MODE
+            )
+        )
+        raw_eop = data.get("isEnergyOptimizationMode")
+        is_energy_optimization_mode = (
+            raw_eop
+            if isinstance(raw_eop, bool)
+            else BatteryServiceId.ENERGY_OPTIMIZATION in current_service_mode
+        )
+        raw_grid = data.get("isGridServiceMode")
+        is_grid_service_mode = (
+            raw_grid
+            if isinstance(raw_grid, bool)
+            else BatteryServiceId.GRID_SERVICES in current_service_mode
+        )
+        raw_eop_or_vpp = data.get("isEOPOrVPP")
+        is_eop_or_vpp = (
+            raw_eop_or_vpp
+            if isinstance(raw_eop_or_vpp, bool)
+            else (is_energy_optimization_mode or is_grid_service_mode)
+        )
+
         return cls(
             id=_as_str(data.get("id")),
             name=_as_str(data.get("name")),
@@ -944,7 +1028,7 @@ class BatteryDetails:
             image=_as_opt_str(data.get("image")),
             is_testing=_as_bool(data.get("isTesting")),
             status=BatteryStatus.from_dict(_as_dict(data.get("status"))),
-            modes=BatteryModes.from_dict(_as_dict(data.get("modes"))),
+            modes=modes,
             todays_activity=BatteryTodaysActivity.from_dict(
                 _as_dict(data.get("todaysActivity"))
             ),
@@ -952,18 +1036,15 @@ class BatteryDetails:
                 BatteryAlert.from_dict(_as_dict(item))
                 for item in _as_list(data.get("alerts"))
             ),
-            charge=_as_opt_float(data.get("charge")),
-            reserve=_as_opt_float(data.get("reserve")),
+            charge=_normalize_percentage(_as_opt_float(data.get("charge"))),
+            reserve=_normalize_percentage(_as_opt_float(data.get("reserve"))),
             has_peak_shaving=_as_bool(data.get("hasPeakShaving")),
-            current_service_mode=tuple(
-                _parse_enum(BatteryServiceId, item, BatteryServiceId.UNKNOWN)
-                for item in _as_list(data.get("currentServiceMode"))
-            ),
-            has_active_mode=_as_bool(data.get("hasActiveMode")),
-            has_active_smart_mode=_as_bool(data.get("hasActiveSmartMode")),
-            is_eop_or_vpp=_as_bool(data.get("isEOPOrVPP")),
-            is_energy_optimization_mode=_as_bool(data.get("isEnergyOptimizationMode")),
-            is_grid_service_mode=_as_bool(data.get("isGridServiceMode")),
+            current_service_mode=current_service_mode,
+            has_active_mode=has_active_mode,
+            has_active_smart_mode=has_active_smart_mode,
+            is_eop_or_vpp=is_eop_or_vpp,
+            is_energy_optimization_mode=is_energy_optimization_mode,
+            is_grid_service_mode=is_grid_service_mode,
             battery_percentage=_as_opt_str(data.get("batteryPercentage")),
             battery_reserve=_as_opt_str(data.get("batteryReserve")),
             has_fault=_as_bool(data.get("hasFault")),
